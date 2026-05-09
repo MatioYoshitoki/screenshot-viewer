@@ -1,0 +1,59 @@
+{
+  "name": "ui-toolkit",
+  "version": "0.1.0",
+  "description": "Phaser 4 + Solid.js UI 开发与验证工具包",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "ui-toolkit": "./bin/ui-toolkit"
+  },
+  "files": [
+    "dist",
+    "bin",
+    "templates",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "watch": "tsc --watch",
+    "typecheck": "tsc --noEmit",
+    "dev": "tsx src/cli/index.ts dev",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@types/pngjs": "^6.0.5",
+    "backstopjs": "^6.3.25",
+    "chalk": "^5.6.2",
+    "commander": "^14.0.3",
+    "phaser": "^4.0.0",
+    "pixelmatch": "^7.2.0",
+    "playwright": "^1.59.1",
+    "pngjs": "^7.0.0",
+    "solid-js": "^1.9.0",
+    "vite": "^5.0.0",
+    "vite-plugin-solid": "^2.11.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.11.0",
+    "@types/pixelmatch": "^5.2.6",
+    "tsx": "^4.7.0",
+    "typescript": "^5.3.3",
+    "vitest": "^1.2.0"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
+  "keywords": [
+    "phaser",
+    "solid-js",
+    "ui",
+    "visual-testing",
+    "mcp",
+    "component-browser"
+  ],
+  "license": "MIT"
+}
