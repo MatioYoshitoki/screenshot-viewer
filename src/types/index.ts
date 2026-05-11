@@ -124,6 +124,27 @@ export interface ScenePreview {
   viewports?: Array<{ label: string; width: number; height: number }>;
 }
 
+// ------------------------------------------------------------------
+// Flutter Widget 故事
+// ------------------------------------------------------------------
+
+/** Flutter widget 故事定义 */
+export interface FlutterStory {
+  name: string;
+  /** Dart widget 类名，对应 widget_registry 中的 key */
+  widget: string;
+  /** 默认构造参数 */
+  args?: Record<string, unknown>;
+  /** Props 控制定义 */
+  argTypes?: ArgType[];
+}
+
+/** Flutter widget 故事文件（.flutter.json） */
+export interface FlutterStoryModule {
+  meta: StoryMeta;
+  stories: Record<string, FlutterStory>;
+}
+
 /** 锚点测试结果 */
 export interface AnchorTestResult {
   /** 锚点名称 */

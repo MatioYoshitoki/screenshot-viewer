@@ -3,52 +3,76 @@ import { render } from 'solid-js/web';
 import { createSignal, Show, createMemo, createResource, For } from 'solid-js';
 import StoryRouter from './StoryRouter.js';
 import PropsPanel from './PropsPanel.js';
-import type { StoryModule, ScenePreview } from '../types/index.js';
+import { FlutterPreview } from './FlutterPreview.js';
+import type { StoryModule, FlutterStoryModule, ScenePreview } from '../types/index.js';
 
-const rawModules = import.meta.glob('/src/ui/stories/**/*.stories.tsx', { eager: true });
-const storyModules: Record<string, StoryModule> = {};
+// virtual:stories 聚合了所有项目的 Solid + Flutter 故事
+import storyModules, { projects as projectList } from 'virtual:stories';
 
-for (const [path, mod] of Object.entries(rawModules)) {
-  const m = mod as Record<string, unknown>;
-  if (m.meta && m.stories) {
-    storyModules[path] = m as unknown as StoryModule;
-  }
+interface StoryEntry {
+  module: StoryModule | FlutterStoryModule;
+  projectId: string;
+  type: 'solid' | 'flutter';
+  path: string;
 }
 
-// 从 URL query 参数中读取初始选中状态
+const storyEntries = storyModules as Record<string, StoryEntry>;
+
+// 项目列表
+const projects: Array<{ id: string; path: string }> = projectList;
+const defaultProjectId = projects[0]?.id ?? '';
+
+// URL 参数
 const urlParams = new URLSearchParams(window.location.search);
+const qProject = urlParams.get('project');
 const qStory = urlParams.get('story');
 const qProps = urlParams.get('props');
 const qScene = urlParams.get('scene');
 
-function parseInitialSelection(): { path: string | null; key: string } {
-  if (!qStory) return { path: null, key: 'Default' };
+type SelectionInfo = { projectId: string; path: string | null; key: string };
+
+function parseInitialSelection(): SelectionInfo {
+  const projectId = qProject && projects.some((p) => p.id === qProject) ? qProject : defaultProjectId;
+
+  if (!qStory) return { projectId, path: null, key: 'Default' };
 
   const parts = qStory.includes('::') ? qStory.split('::') : [qStory, 'Default'];
   const fileHint = parts[0]!;
   const storyKeyHint = parts[1] || 'Default';
 
-  for (const [path, mod] of Object.entries(storyModules)) {
-    const fileName = path.replace('/src/ui/stories/', '').replace('.stories.tsx', '');
+  // 搜索所有项目的条目
+  const projectPrefix = `${projectId}/`;
+  for (const [entryKey, entry] of Object.entries(storyEntries)) {
+    if (!entryKey.startsWith(projectPrefix)) continue;
+
+    const relativeKey = entryKey.slice(projectPrefix.length);
+    const fileName = relativeKey.replace(/\.stories\.tsx$/, '').replace(/\.flutter\.json$/, '');
     const name = fileName.replace(/\//g, '.');
-    if (name === fileHint || mod.meta.title === fileHint) {
-      return { path, key: storyKeyHint };
+    const title = entry.module.meta.title;
+
+    if (name === fileHint || title === fileHint) {
+      return { projectId, path: entryKey, key: storyKeyHint };
     }
   }
 
-  return { path: null, key: 'Default' };
-}
-
-function parseInitialProps(): Record<string, unknown> {
-  if (!qProps) return {};
-  try {
-    return JSON.parse(qProps);
-  } catch {
-    return {};
+  // fallback: search all projects
+  for (const [entryKey, entry] of Object.entries(storyEntries)) {
+    const parts2 = entryKey.split('/');
+    const relativeKey = parts2.slice(1).join('/');
+    const fileName = relativeKey.replace(/\.stories\.tsx$/, '').replace(/\.flutter\.json$/, '');
+    const name = fileName.replace(/\//g, '.');
+    if (name === fileHint || entry.module.meta.title === fileHint) {
+      return { projectId: entry.projectId, path: entryKey, key: storyKeyHint };
+    }
   }
+
+  return { projectId, path: null, key: 'Default' };
 }
 
-// 动态加载场景配置
+function getFlutterHostUrl(projectId: string): string {
+  return `/flutter_preview/${projectId}/`;
+}
+
 async function loadScenarios(): Promise<ScenePreview[]> {
   try {
     const res = await fetch('/visual-test/scenarios.json');
@@ -66,27 +90,42 @@ async function loadScenarios(): Promise<ScenePreview[]> {
 
 function BrowserApp() {
   const initial = parseInitialSelection();
-  const [selectedPath, setSelectedPath] = createSignal<string | null>(initial.path);
+  const [selectedProjectId, setSelectedProjectId] = createSignal<string>(initial.projectId);
+  const [selectedEntryKey, setSelectedEntryKey] = createSignal<string | null>(initial.path);
   const [storyKey, setStoryKey] = createSignal<string>(initial.key);
   const [props, setProps] = createSignal<Record<string, unknown>>(parseInitialProps());
   const [selectedScene, setSelectedScene] = createSignal<string | null>(qScene);
   const [sceneViewport, setSceneViewport] = createSignal<{ width: number; height: number } | null>(null);
-
   const [scenes] = createResource(loadScenarios);
 
-  const currentModule = createMemo(() => {
-    const path = selectedPath();
-    return path ? storyModules[path] : null;
+  const isFlutter = () => {
+    const key = selectedEntryKey();
+    if (!key) return false;
+    return storyEntries[key]?.type === 'flutter';
+  };
+
+  const currentEntry = createMemo(() => {
+    const key = selectedEntryKey();
+    return key ? storyEntries[key] : null;
   });
+
+  const currentModule = createMemo(() => currentEntry()?.module ?? null);
 
   const currentStory = createMemo(() => {
     const mod = currentModule();
     return mod?.stories[storyKey()] || null;
   });
 
+  const currentWidgetName = createMemo(() => {
+    if (!isFlutter()) return null;
+    const story = currentStory() as import('../types/index.js').FlutterStory | null;
+    return story?.widget ?? null;
+  });
+
   const storyElement = createMemo(() => {
+    if (isFlutter()) return null;
     const story = currentStory();
-    if (!story) return null;
+    if (!story || !('render' in story)) return null;
     return story.render(props());
   });
 
@@ -96,12 +135,38 @@ function BrowserApp() {
     return scenes()?.find((s) => s.label === label) || null;
   });
 
-  const handleSelectStory = (path: string, key: string) => {
-    setSelectedPath(path);
-    setStoryKey(key);
+  const handleSelectProject = (projectId: string) => {
+    setSelectedProjectId(projectId);
+    setSelectedEntryKey(null);
+    setStoryKey('Default');
     setSelectedScene(null);
-    const mod = storyModules[path];
-    const story = mod?.stories[key];
+    setProps({});
+
+    // 选中该项目的第一个 story
+    const prefix = `${projectId}/`;
+    for (const [key] of Object.entries(storyEntries)) {
+      if (key.startsWith(prefix)) {
+        setSelectedEntryKey(key);
+        const entry = storyEntries[key]!;
+        const firstKey = Object.keys(entry.module.stories)[0] || 'Default';
+        setStoryKey(firstKey);
+        const story = entry.module.stories[firstKey];
+        if (story?.args) setProps(story.args);
+        break;
+      }
+    }
+  };
+
+  const handleSelectStory = (projectId: string, entryKey: string, storyKeyName: string) => {
+    setSelectedProjectId(projectId);
+    setSelectedEntryKey(entryKey);
+    setStoryKey(storyKeyName);
+    setSelectedScene(null);
+
+    const entry = storyEntries[entryKey];
+    if (!entry) return;
+
+    const story = entry.module.stories[storyKeyName];
     if (story?.args) {
       setProps(story.args);
     } else {
@@ -111,7 +176,7 @@ function BrowserApp() {
 
   const handleSelectScene = (label: string) => {
     setSelectedScene(label);
-    setSelectedPath(null);
+    setSelectedEntryKey(null);
     setStoryKey('Default');
     const scene = scenes()?.find((s) => s.label === label);
     if (scene?.viewports && scene.viewports.length > 0) {
@@ -120,21 +185,6 @@ function BrowserApp() {
       setSceneViewport({ width: 414, height: 896 });
     }
   };
-
-  // 初始化
-  if (initial.path && storyModules[initial.path] && !qScene) {
-    const mod = storyModules[initial.path]!;
-    const story = mod.stories[initial.key];
-    if (story?.args) setProps(story.args);
-  } else if (!qScene && Object.keys(storyModules).length > 0) {
-    const firstPath = Object.keys(storyModules)[0]!;
-    const firstMod = storyModules[firstPath]!;
-    const firstKey = Object.keys(firstMod.stories)[0] || 'Default';
-    setSelectedPath(firstPath);
-    setStoryKey(firstKey);
-    const story = firstMod.stories[firstKey];
-    if (story?.args) setProps(story.args);
-  }
 
   return (
     <div style={{ display: 'flex', height: '100vh', 'font-family': 'system-ui, sans-serif' }}>
@@ -147,11 +197,14 @@ function BrowserApp() {
         }}
       >
         <StoryRouter
-          modules={storyModules}
-          scenes={scenes() || []}
-          selectedPath={selectedPath()}
+          projects={projects}
+          entries={storyEntries}
+          selectedProjectId={selectedProjectId()}
+          selectedEntryKey={selectedEntryKey()}
           selectedStory={storyKey()}
           selectedScene={selectedScene()}
+          scenes={scenes() || []}
+          onSelectProject={handleSelectProject}
           onSelectStory={handleSelectStory}
           onSelectScene={handleSelectScene}
         />
@@ -212,16 +265,27 @@ function BrowserApp() {
               }}
             </Show>
             <Show when={currentStory() && !currentScene()}>
-              <div
-                style={{
-                  'background-color': '#fff',
-                  padding: '24px',
-                  'border-radius': '8px',
-                  'box-shadow': '0 1px 3px rgba(0,0,0,0.1)',
-                }}
-              >
-                {storyElement()}
-              </div>
+              <Show when={isFlutter() && currentWidgetName()}>
+                <div style={{ height: '100%', 'min-height': '400px' }}>
+                  <FlutterPreview
+                    widgetName={currentWidgetName()!}
+                    props={props()}
+                    flutterHostUrl={getFlutterHostUrl(selectedProjectId())}
+                  />
+                </div>
+              </Show>
+              <Show when={!isFlutter()}>
+                <div
+                  style={{
+                    'background-color': '#fff',
+                    padding: '24px',
+                    'border-radius': '8px',
+                    'box-shadow': '0 1px 3px rgba(0,0,0,0.1)',
+                  }}
+                >
+                  {storyElement()}
+                </div>
+              </Show>
             </Show>
           </Show>
         </div>
@@ -244,6 +308,15 @@ function BrowserApp() {
       </main>
     </div>
   );
+}
+
+function parseInitialProps(): Record<string, unknown> {
+  if (!qProps) return {};
+  try {
+    return JSON.parse(qProps);
+  } catch {
+    return {};
+  }
 }
 
 render(() => <BrowserApp />, document.getElementById('root')!);

@@ -20,7 +20,7 @@ export async function getComponentScreenshot(args: {
   const running = await isServerRunning(port);
   if (!running) {
     // 没有运行的 server，启动一个临时的
-    server = await createUiToolkitServer({ cwd, port });
+    server = await createUiToolkitServer({ projects: [cwd], port });
     await server.listen();
     shouldClose = true;
 

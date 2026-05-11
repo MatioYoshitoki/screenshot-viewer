@@ -1,7 +1,10 @@
 .PHONY: start stop restart status logs delete
 
 NAME := phaser-viewer
-SCRIPT := npm run dev
+# 多项目：空格分隔的项目路径，默认当前目录
+PROJECTS ?= $(PWD)
+ARGS := $(foreach proj,$(PROJECTS),-c $(proj))
+SCRIPT := npx tsx src/cli/index.ts dev $(ARGS)
 
 start:
 	pm2 start "$(SCRIPT)" --name $(NAME)

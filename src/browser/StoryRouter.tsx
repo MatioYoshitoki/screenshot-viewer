@@ -1,25 +1,42 @@
 import { For, Show, createSignal } from 'solid-js';
-import type { StoryModule, ScenePreview } from '../types/index.js';
+import type { StoryModule, FlutterStoryModule, ScenePreview } from '../types/index.js';
+
+interface StoryEntry {
+  module: StoryModule | FlutterStoryModule;
+  projectId: string;
+  type: 'solid' | 'flutter';
+  path: string;
+}
 
 interface Props {
-  modules: Record<string, StoryModule>;
-  scenes: ScenePreview[];
-  selectedPath: string | null;
+  projects: Array<{ id: string; path: string }>;
+  entries: Record<string, StoryEntry>;
+  selectedProjectId: string;
+  selectedEntryKey: string | null;
   selectedStory: string;
   selectedScene: string | null;
-  onSelectStory: (path: string, storyKey: string) => void;
+  scenes: ScenePreview[];
+  onSelectProject: (projectId: string) => void;
+  onSelectStory: (projectId: string, entryKey: string, storyKey: string) => void;
   onSelectScene: (label: string) => void;
 }
 
 export default function StoryRouter(props: Props) {
   const [expandedCats, setExpandedCats] = createSignal<Set<string>>(new Set(['Base']));
 
+  // 按选定项目过滤条目
+  const projectEntries = () => {
+    const prefix = `${props.selectedProjectId}/`;
+    return Object.entries(props.entries).filter(([key]) => key.startsWith(prefix));
+  };
+
+  // 按 category 分组
   const categories = () => {
-    const map = new Map<string, Array<{ path: string; module: StoryModule }>>();
-    for (const [path, mod] of Object.entries(props.modules)) {
-      const cat = mod.meta.category || 'Uncategorized';
+    const map = new Map<string, Array<{ entryKey: string; module: StoryModule | FlutterStoryModule; isFlutter: boolean }>>();
+    for (const [entryKey, entry] of projectEntries()) {
+      const cat = entry.module.meta.category || 'Uncategorized';
       if (!map.has(cat)) map.set(cat, []);
-      map.get(cat)!.push({ path, module: mod });
+      map.get(cat)!.push({ entryKey, module: entry.module, isFlutter: entry.type === 'flutter' });
     }
     return Array.from(map.entries()).sort(([a], [b]) => a.localeCompare(b));
   };
@@ -35,8 +52,38 @@ export default function StoryRouter(props: Props) {
 
   return (
     <div style={{ padding: '12px' }}>
+      {/* 项目选择器 */}
+      <h2 style={{ 'font-size': '12px', 'font-weight': 'bold', margin: '0 0 8px', color: '#888', 'text-transform': 'uppercase' }}>
+        Projects
+      </h2>
+      <div style={{ display: 'flex', 'flex-wrap': 'wrap', gap: '4px', 'margin-bottom': '16px' }}>
+        <For each={props.projects}>
+          {(proj) => (
+            <button
+              style={{
+                'font-size': '12px',
+                padding: '4px 12px',
+                border: `1px solid ${props.selectedProjectId === proj.id ? '#1976d2' : '#ddd'}`,
+                'border-radius': '16px',
+                cursor: 'pointer',
+                'background-color': props.selectedProjectId === proj.id ? '#e3f2fd' : '#fafafa',
+                color: props.selectedProjectId === proj.id ? '#1976d2' : '#666',
+                'font-weight': props.selectedProjectId === proj.id ? 'bold' : 'normal',
+              }}
+              onClick={() => props.onSelectProject(proj.id)}
+            >
+              {proj.id}
+            </button>
+          )}
+        </For>
+      </div>
+
+      {/* 分割线 */}
+      <div style={{ 'border-top': '1px solid #e0e0e0', margin: '8px 0 16px' }} />
+
+      {/* 组件树 */}
       <h2 style={{ 'font-size': '14px', 'font-weight': 'bold', margin: '0 0 16px', color: '#333' }}>
-        🧩 Components
+        Components
       </h2>
       <For each={categories()}>
         {([cat, items]) => (
@@ -57,7 +104,7 @@ export default function StoryRouter(props: Props) {
             <Show when={expandedCats().has(cat)}>
               <div style={{ 'margin-left': '8px', 'margin-top': '4px' }}>
                 <For each={items}>
-                  {({ path, module }) => (
+                  {({ entryKey, module, isFlutter }) => (
                     <div style={{ 'margin-bottom': '6px' }}>
                       <div
                         style={{
@@ -66,33 +113,34 @@ export default function StoryRouter(props: Props) {
                           padding: '4px 8px',
                           cursor: 'pointer',
                           'border-radius': '4px',
-                          'background-color': props.selectedPath === path && !props.selectedScene ? '#e3f2fd' : 'transparent',
+                          'background-color': props.selectedEntryKey === entryKey && !props.selectedScene ? '#e3f2fd' : 'transparent',
                         }}
-                        onClick={() => props.onSelectStory(path, Object.keys(module.stories)[0] || 'Default')}
+                        onClick={() => props.onSelectStory(props.selectedProjectId, entryKey, Object.keys(module.stories)[0] || 'Default')}
                       >
-                        {module.meta.title}
+                        {isFlutter ? '🪽 ' : ''}{module.meta.title}
                       </div>
-                      <Show when={props.selectedPath === path && !props.selectedScene}>
+                      <Show when={props.selectedEntryKey === entryKey && !props.selectedScene}>
                         <div style={{ 'margin-left': '12px', 'margin-top': '2px' }}>
                           <For each={Object.entries(module.stories)}>
                             {([key, story]) => {
                               const s = story as { name: string };
                               return (
-                              <div
-                                style={{
-                                  'font-size': '12px',
-                                  color: props.selectedStory === key ? '#1976d2' : '#666',
-                                  'font-weight': props.selectedStory === key ? 'bold' : 'normal',
-                                  padding: '2px 8px',
-                                  cursor: 'pointer',
-                                  'border-radius': '3px',
-                                  'background-color': props.selectedStory === key ? '#e3f2fd' : 'transparent',
-                                }}
-                                onClick={() => props.onSelectStory(path, key)}
-                              >
-                                {s.name}
-                              </div>
-                            );}}
+                                <div
+                                  style={{
+                                    'font-size': '12px',
+                                    color: props.selectedStory === key ? '#1976d2' : '#666',
+                                    'font-weight': props.selectedStory === key ? 'bold' : 'normal',
+                                    padding: '2px 8px',
+                                    cursor: 'pointer',
+                                    'border-radius': '3px',
+                                    'background-color': props.selectedStory === key ? '#e3f2fd' : 'transparent',
+                                  }}
+                                  onClick={() => props.onSelectStory(props.selectedProjectId, entryKey, key)}
+                                >
+                                  {s.name}
+                                </div>
+                              );
+                            }}
                           </For>
                         </div>
                       </Show>
@@ -107,7 +155,7 @@ export default function StoryRouter(props: Props) {
 
       <Show when={props.scenes.length > 0}>
         <h2 style={{ 'font-size': '14px', 'font-weight': 'bold', margin: '20px 0 16px', color: '#333' }}>
-          🎮 Scenes
+          Scenes
         </h2>
         <For each={props.scenes}>
           {(scene) => (

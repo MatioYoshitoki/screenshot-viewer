@@ -27,7 +27,7 @@ export async function runComponentTests(
   mkdirSync(outputDir, { recursive: true });
 
   // 启动临时 dev server 用于截图
-  const server = await createUiToolkitServer({ cwd: options.cwd });
+  const server = await createUiToolkitServer({ projects: [options.cwd] });
   await server.listen();
   const port = server.config.server.port;
 

@@ -1,0 +1,18 @@
+name: flutter_preview
+description: Flutter Widget Preview Host — 供 phaser-viewer 嵌入的 widget 预览微应用
+publish_to: none
+version: 1.0.0
+
+environment:
+  sdk: ">=3.0.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  uses-material-design: true

@@ -10,9 +10,9 @@ program
 
 program
   .command('dev')
-  .description('启动组件浏览器')
-  .option('-p, --port <port>', '指定端口', '6173')
-  .option('-c, --cwd <cwd>', '游戏项目根目录', process.cwd())
+  .description('启动组件浏览器（支持多项目）')
+  .option('-p, --port <port>', '指定端口', '6172')
+  .option('-c, --cwd <cwd...>', '游戏项目根目录（支持多个）', [process.cwd()])
   .action(async (options) => {
     const { startDevServer } = await import('./dev.js');
     await startDevServer(options);
@@ -46,6 +46,16 @@ program
   .action(async (options) => {
     const { startMcpServer } = await import('../mcp-server/index.js');
     await startMcpServer(options);
+  });
+
+program
+  .command('flutter:scan')
+  .description('扫描 Flutter 项目，生成 widget 故事文件和 registry')
+  .option('-f, --flutter-project <path>', 'Flutter 项目的 lib 目录路径', 'lib')
+  .option('-c, --cwd <cwd>', '游戏项目根目录', process.cwd())
+  .action(async (options) => {
+    const { runFlutterScan } = await import('./flutter-scan.js');
+    await runFlutterScan(options);
   });
 
 program.parse();

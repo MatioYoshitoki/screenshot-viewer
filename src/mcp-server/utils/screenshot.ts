@@ -116,3 +116,75 @@ export async function screenshotUrl(url: string, options?: ScreenshotOptions): P
 
   throw lastError;
 }
+
+export interface FlutterScreenshotOptions {
+  width?: number;
+  height?: number;
+  /** waitForSelector within the iframe (flt-canvas for CanvasKit, body for HTML renderer) */
+  iframeSelector?: string;
+  retries?: number;
+}
+
+/**
+ * 截取浏览器页面内嵌的 Flutter iframe 内容
+ *
+ * 工作流：
+ * 1. page.goto 到组件浏览器的 URL（带 ?story=... 参数选中 Flutter widget）
+ * 2. 等待 iframe 加载 & Flutter canvas 渲染完毕
+ * 3. 对 iframe 内部截图
+ */
+export async function screenshotFlutterPreview(
+  url: string,
+  options?: FlutterScreenshotOptions
+): Promise<Buffer> {
+  const retries = options?.retries ?? 1;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const page = await getPage();
+    try {
+      await page.setViewportSize({
+        width: options?.width || 1280,
+        height: options?.height || 720,
+      });
+
+      await page.goto(url, { waitUntil: 'networkidle' });
+
+      // 等待组件浏览器本身的 story-preview 容器渲染
+      await page.waitForSelector('#story-preview', { timeout: 30000 });
+
+      // 等待 Flutter iframe 加载
+      const iframeLocator = page.locator('iframe[title^="Flutter:"]');
+      await iframeLocator.first().waitFor({ state: 'visible', timeout: 30000 });
+
+      // 等待 Flutter 渲染完成（CanvasKit 模式使用 flt-canvas）
+      const frame = await iframeLocator.first().contentFrame();
+      if (!frame) {
+        throw new Error('Unable to access Flutter iframe content');
+      }
+
+      try {
+        await frame.locator('flt-canvas').first().waitFor({ state: 'visible', timeout: 15000 });
+      } catch {
+        // HTML renderer 模式没有 flt-canvas，等待 body 即可
+        await frame.locator('body').first().waitFor({ state: 'visible', timeout: 5000 });
+      }
+
+      // 对 iframe 内部截图
+      const element = options?.iframeSelector
+        ? frame.locator(options.iframeSelector).first()
+        : frame.locator('body').first();
+
+      return await element.screenshot({ type: 'png' });
+    } catch (err) {
+      lastError = err;
+      if (attempt < retries) {
+        await new Promise((r) => setTimeout(r, 1000));
+      }
+    } finally {
+      await page.close();
+    }
+  }
+
+  throw lastError;
+}
